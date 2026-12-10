@@ -1,0 +1,22 @@
+Copyright (c) 2026 Venkat (github.com/venkatR-code01). All rights reserved.
+
+This repository and the website built from it (venkatr-code01.github.io)
+hold work by Venkat: drawings, photos, writing, code, design, and the
+trained blood cell model (bloodcell_model.onnx).
+
+You are welcome to view the website and this repository. GitHub's Terms
+of Service also let GitHub users view and fork public repositories on
+GitHub.
+
+No other permission is given. Without written permission from Venkat,
+you may not copy, reuse, modify, publish, share or sell any of this work,
+in whole or in part, or use it to train AI models.
+
+To ask for permission, message @vckymyst on Instagram.
+
+Material from others keeps its own license:
+
+- The sample blood cell images (p1_*.jpg) come from the blood cell
+  dataset by Acevedo et al. (2020), shared through MedMNIST under the
+  CC BY 4.0 license (https://creativecommons.org/licenses/by/4.0/).
+  The model was trained on the same dataset.
