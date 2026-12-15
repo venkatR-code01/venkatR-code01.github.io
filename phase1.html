@@ -264,7 +264,9 @@
     for (i = 0; i < n; i++) { if (sc[i] < lo) lo = sc[i]; if (sc[i] > hi) hi = sc[i]; }
     var s8 = new Uint8Array(n), k = hi > lo ? 255 / (hi - lo) : 0;
     for (i = 0; i < n; i++) s8[i] = Math.floor((sc[i] - lo) * k);
-    var t = otsu(s8), mask = new Uint8Array(n);
+    var t = otsu(s8, -1);
+    if (t < 64) t = otsu(s8, t);                                // a low cut only split faint red cells from the background
+    var mask = new Uint8Array(n);                               // (busy, wide photos): cut again inside to keep the dark centre
     for (i = 0; i < n; i++) mask[i] = s8[i] > t ? 1 : 0;
     mask = grow(grow(mask, w, h, 1, false), w, h, 1, true);     // open 3×3: drop specks
     mask = grow(grow(mask, w, h, 3, true), w, h, 3, false);     // close 7×7: fill small gaps
@@ -299,9 +301,10 @@
     return out;
   }
 
-  function otsu(v) {                                             // the cut that best splits dark-strong from the rest
-    var hist = new Float64Array(256), n = v.length, i, mu = 0, q1 = 0, mu1 = 0, best = 0, t = 0;
-    for (i = 0; i < n; i++) hist[v[i]]++;
+  function otsu(v, above) {                                      // the cut that best splits dark-strong from the rest,
+    var hist = new Float64Array(256), n = 0, i, mu = 0, q1 = 0, mu1 = 0, best = 0, t = 0;   // using only values above `above`
+    for (i = 0; i < v.length; i++) if (v[i] > above) { hist[v[i]]++; n++; }
+    if (!n) return Math.max(above, 0);
     for (i = 0; i < 256; i++) mu += i * hist[i] / n;
     for (i = 0; i < 256; i++) {
       var p = hist[i] / n;
@@ -396,13 +399,13 @@
   function argmax(p) { var b = 0; for (var i = 1; i < p.length; i++) if (p[i] > p[b]) b = i; return b; }
 
   // ---- 4. Which answer to show (rules from the crop tests) ----
-  // Normal look says Platelet, 80%+ sure → keep it (zooming in hides how small a platelet is).
-  // Only the zoomed look says Platelet → it can't decide that alone: use its next-best answer.
-  // Anything else → the zoomed look, which sees the cell's details.
+  // Only the normal look can say Platelet, and only when it's 80%+ sure (zooming in hides how small a platelet is).
+  // Everything else comes from the zoomed look, which sees the cell's details; if its top answer is Platelet,
+  // its next-best answer is used instead.
   function decide(pN, pZ) {
     var n = argmax(pN), z = argmax(pZ);
     if (n === PLATELET && pN[n] >= PLATELET_GUARD) return { p: pN, look: "normal", skip: -1 };
-    if (z === PLATELET && n !== PLATELET) return { p: pZ, look: "zoomed", skip: PLATELET };
+    if (z === PLATELET) return { p: pZ, look: "zoomed", skip: PLATELET };
     return { p: pZ, look: "zoomed", skip: -1 };
   }
 
