@@ -74,7 +74,8 @@
   .unsure[hidden] { display: none; }
 
   .p1-facts { display: grid; gap: 10px; margin: 28px 0 0; padding: 0; list-style: none; }
-  @media (min-width: 700px) { .p1-facts { grid-template-columns: repeat(3, 1fr); } }
+  @media (min-width: 700px) { .p1-facts { grid-template-columns: repeat(2, 1fr); } }
+  @media (min-width: 1000px) { .p1-facts { grid-template-columns: repeat(4, 1fr); } }
   .p1-facts li { background: var(--sheet); border: 1px solid var(--rule); border-radius: 12px; padding: 14px 16px; font-size: 14px; }
   .p1-facts b { display: block; font: 400 26px/1.1 var(--serif); color: var(--gold); margin-bottom: 4px; }
   .note { margin: 22px 0 0; font-size: 13px; color: var(--lead); max-width: 75ch; }
@@ -131,12 +132,13 @@
     </div>
 
     <ul class="p1-facts">
-      <li><b>99.1%</b>correct on 3,421 test images the model never saw while learning</li>
+      <li><b>98.9%</b>correct on 3,421 test images the model never saw while learning</li>
+      <li><b>91%</b>correct on 2,400 images from another lab it never saw</li>
       <li><b>8 types</b>basophil, eosinophil, erythroblast, immature granulocyte, lymphocyte, monocyte, neutrophil, platelet</li>
       <li><b>On your device</b>the model runs in your browser, so your image is never uploaded</li>
     </ul>
-    <p class="note">A research project, not a medical tool: it never gives a diagnosis. Trained on open-source medical image data from one lab, so images from other microscopes or phone cameras may score lower. For any health worry, please see a doctor.</p>
-    <p class="note">Training data: blood cell images by Acevedo et al. (2020), shared through MedMNIST, licensed CC BY 4.0.</p>
+    <p class="note">A research project, not a medical tool: it never gives a diagnosis. It learned from open-source images from two labs, so images from other microscopes or phone cameras may still score lower. For any health worry, please see a doctor.</p>
+    <p class="note">Training data: blood cell images by Acevedo et al. (2020), shared through MedMNIST, licensed CC BY 4.0, plus other open-source blood cell images. Starting model: DinoBloom-S by Koch et al. (2024), licensed under the <a href="LICENSE-APACHE-2.0.txt">Apache License 2.0</a>. Changed here: a new last layer for the 8 cell types, more training, and 8-bit compression.</p>
   </div>
 </main>
 
@@ -151,7 +153,11 @@
 <script>
 (function () {
   "use strict";
-  var MODEL = "bloodcell_model.onnx";
+  // The new model (Dec 19) first. If it can't load or run in this browser, the first model takes over with its own rules.
+  var MODELS = [
+    { file: "bloodcell_model_v2_int8.onnx", bytes: 22980778, average: true, ready: "New model ready ✓ Pick a sample or upload an image." },
+    { file: "bloodcell_model.onnx", bytes: 16061189, average: false, ready: "Model ready ✓ Pick a sample or upload an image." }
+  ];
   var SIZE = 224, MEAN = [0.485, 0.456, 0.406], STD = [0.229, 0.224, 0.225];
   var LABELS = ["Basophil", "Eosinophil", "Erythroblast", "Immature granulocyte", "Lymphocyte", "Monocyte", "Neutrophil", "Platelet"];
   var INFO = {
@@ -172,7 +178,7 @@
   var PLATELET = LABELS.indexOf("Platelet");
 
   var statusEl = document.getElementById("status");
-  var session = null, busy = false;
+  var session = null, model = null, busy = false;
   function status(t, err) { statusEl.textContent = t; statusEl.classList.toggle("err", !!err); }
   function track(path, title) { try { document.dispatchEvent(new CustomEvent("venkat:event", { detail: { path: path, title: title } })); } catch (e) {} }
 
@@ -207,14 +213,11 @@
   ["dragleave", "drop"].forEach(function (ev) { drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.remove("over"); }); });
   drop.addEventListener("drop", function (e) { useFile(e.dataTransfer.files[0]); });
 
-  // load the model, with progress
-  function loadModel() {
-    if (!window.ort) { status("Couldn't load the AI engine. Check your connection and refresh.", true); return Promise.reject(); }
-    ort.env.wasm.wasmPaths = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.19.2/dist/";
-    ort.env.wasm.numThreads = 1;
-    return fetch(MODEL).then(function (r) {
-      if (!r.ok) throw new Error("model " + r.status);
-      var total = +r.headers.get("content-length") || 16061189, got = 0, chunks = [];
+  // load a model, with progress, then one test run so a model this browser can't run is caught now
+  function fetchModel(m) {
+    return fetch(m.file).then(function (r) {
+      if (!r.ok) throw new Error(m.file + " " + r.status);
+      var total = +r.headers.get("content-length") || m.bytes, got = 0, chunks = [];
       if (!r.body || !r.body.getReader) return r.arrayBuffer();
       var reader = r.body.getReader();
       return (function pump() {
@@ -232,7 +235,19 @@
     }).then(function (buf) {
       return ort.InferenceSession.create(buf, { executionProviders: ["wasm"] });
     }).then(function (s) {
-      session = s; status("Model ready ✓ Pick a sample or upload an image.");
+      var feeds = {}; feeds[s.inputNames[0]] = new ort.Tensor("float32", new Float32Array(3 * SIZE * SIZE), [1, 3, SIZE, SIZE]);
+      return s.run(feeds).then(function () { return s; });
+    });
+  }
+  function loadModel() {
+    if (!window.ort) { status("Couldn't load the AI engine. Check your connection and refresh.", true); return Promise.reject(); }
+    ort.env.wasm.wasmPaths = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.19.2/dist/";
+    ort.env.wasm.numThreads = 1;
+    return fetchModel(MODELS[0]).then(function (s) { return [s, MODELS[0]]; }, function (e) {
+      if (window.console) console.warn("New model unavailable, using the first model:", e);
+      return fetchModel(MODELS[1]).then(function (s) { return [s, MODELS[1]]; });
+    }).then(function (r) {
+      session = r[0]; model = r[1]; status(model.ready);
     }).catch(function (e) {
       status("The model didn't load. Please refresh the page.", true);
       if (window.console) console.error(e);
@@ -398,11 +413,12 @@
   }
   function argmax(p) { var b = 0; for (var i = 1; i < p.length; i++) if (p[i] > p[b]) b = i; return b; }
 
-  // ---- 4. Which answer to show (rules from the crop tests) ----
-  // Only the normal look can say Platelet, and only when it's 80%+ sure (zooming in hides how small a platelet is).
-  // Everything else comes from the zoomed look, which sees the cell's details; if its top answer is Platelet,
-  // its next-best answer is used instead.
+  // ---- 4. Which answer to show ----
+  // New model: it learned from both looks, so the two are averaged (the best way in the Dec 19 exam).
+  // First model (rules from the crop tests): only the normal look can say Platelet, and only when it's 80%+ sure.
+  // Everything else comes from the zoomed look; if its top answer is Platelet, its next-best answer is used instead.
   function decide(pN, pZ) {
+    if (model.average) return { p: pN.map(function (v, i) { return (v + pZ[i]) / 2; }), look: "both", skip: -1 };
     var n = argmax(pN), z = argmax(pZ);
     if (n === PLATELET && pN[n] >= PLATELET_GUARD) return { p: pN, look: "normal", skip: -1 };
     if (z === PLATELET) return { p: pZ, look: "zoomed", skip: PLATELET };
@@ -424,7 +440,7 @@
     runModel(pix).then(function (rows) {
       var d = decide(rows[0], rows[1] || rows[0]);
       if (!sqZ) d.look = "normal";                               // no cell found: only the normal look
-      d.box = box; d.square = d.look === "zoomed" ? sqZ : sqN; d.pNormal = rows[0]; d.pZoomed = rows[1] || null;
+      d.box = box; d.square = d.look === "normal" ? sqN : sqZ; d.pNormal = rows[0]; d.pZoomed = rows[1] || null;
       show(d, im, Math.round(performance.now() - t0), source);
     }).catch(function (e) {
       status("Something went wrong reading the image. Try another one.", true);
@@ -448,7 +464,7 @@
   function show(d, im, ms, source) {
     var p = d.p, order = p.map(function (v, i) { return i; }).filter(function (i) { return i !== d.skip; })
                          .sort(function (a, b) { return p[b] - p[a]; });
-    var top = order[0], name = LABELS[top], conf = p[top], zoomed = d.look === "zoomed";
+    var top = order[0], name = LABELS[top], conf = p[top], zoomed = d.look !== "normal";
     var fill = zoomed ? Math.max(d.box[2] - d.box[0], d.box[3] - d.box[1]) / d.square.side : 1;
     var tooSmall = zoomed && fill < MIN_FILL;
     preview(im, zoomed ? d.square : null);
@@ -458,7 +474,7 @@
     document.getElementById("bars").hidden = tooSmall;
     document.getElementById("explain").hidden = tooSmall;
     window.__p1last = { name: tooSmall ? null : name, conf: conf, look: d.look, box: d.box, square: d.square, fill: fill,
-                        tooSmall: tooSmall, p: p, pNormal: d.pNormal, pZoomed: d.pZoomed };   // used only for testing
+                        tooSmall: tooSmall, p: p, pNormal: d.pNormal, pZoomed: d.pZoomed, model: model.file };   // used only for testing
     if (tooSmall) {                                              // no guess: ask for a closer photo instead
       document.getElementById("res-name").textContent = "Too small to read";
       document.getElementById("res-conf").textContent = "Cell found, but tiny in this photo · " + ms + " ms";
@@ -468,7 +484,8 @@
       return;
     }
     document.getElementById("res-name").textContent = name;
-    document.getElementById("res-conf").textContent = Math.round(conf * 100) + "% confident" + (zoomed ? " · zoomed in on the boxed cell" : "") + " · " + ms + " ms";
+    document.getElementById("res-conf").textContent = Math.round(conf * 100) + "% confident" +
+      (d.look === "both" ? " · the photo and a close-up of the boxed cell, averaged" : zoomed ? " · zoomed in on the boxed cell" : "") + " · " + ms + " ms";
     document.getElementById("unsure").hidden = conf >= UNSURE_BELOW;
     var bars = document.getElementById("bars"); bars.textContent = "";
     order.slice(0, 3).forEach(function (i) {
