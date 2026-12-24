@@ -3,7 +3,7 @@ Copyright (c) 2026 Venkat (github.com/venkatR-code01). All rights reserved.
 This repository and the website built from it (venkatr-code01.github.io)
 hold work by Venkat: drawings, photos, writing, code, design, and the
 trained blood cell models (bloodcell_model.onnx and
-bloodcell_model_v2_int8.onnx; for the parts of the second model that
+bloodcell_model_v2_int8.onnx, in models/; for the parts of the second model that
 come from DinoBloom, see below).
 
 You are welcome to view the website and this repository. GitHub's Terms
@@ -18,7 +18,7 @@ To ask for permission, message @vckymyst on Instagram.
 
 Material from others keeps its own license:
 
-- The sample blood cell images (p1_*.jpg) come from the blood cell
+- The sample blood cell images (images/cells/) come from the blood cell
   dataset by Acevedo et al. (2020), shared through MedMNIST under the
   CC BY 4.0 license (https://creativecommons.org/licenses/by/4.0/).
   Both models were trained on this dataset; the second model was also
