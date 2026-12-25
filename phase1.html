@@ -483,10 +483,14 @@
       track("phase1 " + source + " → too small", "Phase 1 TOO SMALL");
       return;
     }
-    document.getElementById("res-name").textContent = name;
-    document.getElementById("res-conf").textContent = Math.round(conf * 100) + "% confident" +
+    var sure = conf >= UNSURE_BELOW, second = order[1];
+    var withArticle = function (n) { return (/^[aeiou]/i.test(n) ? "an " : "a ") + n; };
+    document.getElementById("res-name").textContent = sure ? name : "Not sure";
+    document.getElementById("res-conf").textContent = (sure ? Math.round(conf * 100) + "% confident" :
+      "It could be " + withArticle(name) + " (" + Math.round(conf * 100) + "%)" +
+      (p[second] >= 0.10 ? " or " + withArticle(LABELS[second]) + " (" + Math.round(p[second] * 100) + "%)" : "")) +
       (d.look === "both" ? " · the photo and a close-up of the boxed cell, averaged" : zoomed ? " · zoomed in on the boxed cell" : "") + " · " + ms + " ms";
-    document.getElementById("unsure").hidden = conf >= UNSURE_BELOW;
+    document.getElementById("unsure").hidden = sure;
     var bars = document.getElementById("bars"); bars.textContent = "";
     order.slice(0, 3).forEach(function (i) {
       var li = document.createElement("li"), n = document.createElement("span"), tr = document.createElement("span"),
@@ -496,7 +500,7 @@
       tr.appendChild(f); li.appendChild(n); li.appendChild(tr); li.appendChild(pc); bars.appendChild(li);
       requestAnimationFrame(function () { f.style.width = (p[i] * 100).toFixed(1) + "%"; });
     });
-    var ex = document.getElementById("explain"); ex.textContent = "";
+    var ex = document.getElementById("explain"); ex.textContent = ""; ex.hidden = !sure;   // no cell description when it isn't sure
     var b = document.createElement("b"); b.textContent = "What is " + (/^[aeiou]/i.test(name) ? "an " : "a ") + name.toLowerCase() + "? ";
     ex.appendChild(b); ex.appendChild(document.createTextNode(INFO[name]));
     status("Done ✓ Try another sample or upload your own.");
